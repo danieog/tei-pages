@@ -1,8 +1,16 @@
 ---
 import astroLogo from '../assets/astro.svg';
 import background from '../assets/background.svg';
+import { teiEntries } from '../teiIndex';
 
-
+const langName = (code: string) => {
+	try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code; }
+	catch { return code; }
+};
+const languages = [...new Set(teiEntries.flatMap(e => e.languages))]
+	.map(code => ({ code, name: langName(code) }))
+	.sort((a, b) => a.name.localeCompare(b.name));
+const contributors = [...new Set(teiEntries.flatMap(e => e.contributors))].sort((a, b) => a.localeCompare(b));
 ---
 
 <div id="container">
@@ -15,30 +23,74 @@ import background from '../assets/background.svg';
 			<h2>
 				Here are your links for dynamic routing:
 			</h2>
-			<div id='buttons'></div>
+			<form id="search-form" role="search" onsubmit="return false">
+				<label for="file-search" class="sr-only">Search files</label>
+				<input id="file-search" type="search" placeholder="Search by title, author, or file name..." autocomplete="off" />
+				<div id="filters">
+					<label>Language
+						<select id="filter-language">
+							<option value="">All languages</option>
+							{languages.map(l => <option value={l.code}>{l.name}</option>)}
+						</select>
+					</label>
+					<label>Author / editor
+						<select id="filter-contributor">
+							<option value="">Anyone</option>
+							{contributors.map(c => <option value={c}>{c}</option>)}
+						</select>
+					</label>
+					<button type="reset" id="clear-filters">Clear</button>
+				</div>
+			</form>
+			<p id="results-status" role="status" aria-live="polite"></p>
+			<ul id="buttons">
+				{teiEntries.map(e => (
+					<li
+						data-search={[e.title, e.slug, ...e.contributors].join(' ').toLowerCase()}
+						data-languages={e.languages.join(',')}
+						data-contributors={JSON.stringify(e.contributors)}
+					>
+						<a class="file-link" href={`/${e.slug}`}>
+							<strong>{e.title}</strong>
+							<span class="meta">{e.slug}.xml{e.contributors.length ? ` · ${e.contributors.join(', ')}` : ''}</span>
+						</a>
+					</li>
+				))}
+			</ul>
 			<script>
-				const files = [
-				'antoine-is-willing-to-burn-it-all-down_fr',
-				'BroughamReconstructed',
-				'edition',
-				'mdl',
-				'RdCv1n1-en',
-				'testTEI',
-				'testAlternate'
-				];
-				
-				let buttons = document.getElementById('buttons');
-				if (buttons) {
-					files.forEach(file => {
-						const button = document.createElement("button");
-						button.textContent = file;
-						button.addEventListener("click", () =>{
-							window.location.href = `/${file}`
-						});
-						buttons.append(button)
-						buttons.append(document.createElement("br"))
+				const form = document.getElementById('search-form') as HTMLFormElement;
+				const search = document.getElementById('file-search') as HTMLInputElement;
+				const langSel = document.getElementById('filter-language') as HTMLSelectElement;
+				const contribSel = document.getElementById('filter-contributor') as HTMLSelectElement;
+				const status = document.getElementById('results-status')!;
+				const items = Array.from(document.querySelectorAll<HTMLLIElement>('#buttons li'));
+
+				function applyFilter() {
+					const query = search.value.trim().toLowerCase();
+					const lang = langSel.value;
+					const contrib = contribSel.value;
+					let visible = 0;
+					items.forEach(li => {
+						const match =
+							(!query || (li.dataset.search ?? '').includes(query)) &&
+							(!lang || (li.dataset.languages ?? '').split(',').includes(lang)) &&
+							(!contrib || JSON.parse(li.dataset.contributors ?? '[]').includes(contrib));
+						li.hidden = !match;
+						if (match) visible++;
 					});
+					status.textContent = visible === 0
+						? 'No files match your search.'
+						: `${visible} of ${items.length} files`;
 				}
+
+				[search, langSel, contribSel].forEach(el => el.addEventListener('input', applyFilter));
+				form.addEventListener('reset', () => setTimeout(applyFilter));
+				search.addEventListener('keydown', (e) => {
+					if (e.key === 'Enter') {
+						items.find(li => !li.hidden)?.querySelector('a')?.click();
+					}
+				});
+				applyFilter();
 			</script>
 		</section>
 	</main>
@@ -58,15 +110,69 @@ import background from '../assets/background.svg';
 </div>
 
 <style>
+	#file-search {
+		width: 100%;
+		max-width: 400px;
+		padding: 10px 14px;
+		margin-bottom: 12px;
+		font-size: 16px;
+		border: 1px solid #d1d5db;
+		border-radius: 10px;
+		background: white;
+		color: #111827;
+	}
+	#file-search:focus {
+		outline: 2px solid #7c3aed;
+		outline-offset: 1px;
+	}
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+	}
 	/* Tried to get this formatting to work, but it didn't so will come back to this later. */
-	#buttons button{
+	#buttons {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	#buttons li[hidden] { display: none; }
+	.file-link {
+		display: flex;
+		flex-direction: column;
+		padding: 12px 16px;
 		background-color: purple;
-		padding: 15px;
-		margin: 20px;
+		color: white;
+		border-radius: 8px;
+		text-decoration: none;
 	}
-	#buttons button:hover{
-		background-color: darkviolet;
+	.file-link:hover, .file-link:focus-visible { background-color: darkviolet; }
+	.file-link .meta { font-size: 13px; opacity: 0.85; }
+	#filters {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		align-items: end;
+		margin-bottom: 8px;
+		font-size: 14px;
+		color: #111827;
 	}
+	#filters label { display: flex; flex-direction: column; gap: 4px; }
+	#filters select, #clear-filters {
+		padding: 8px 10px;
+		font-size: 14px;
+		border: 1px solid #d1d5db;
+		border-radius: 8px;
+		background: white;
+		color: #111827;
+	}
+	#results-status { margin: 4px 0 12px; font-size: 14px; }
 	#background {
 		position: fixed;
 		top: 0;
